@@ -41,9 +41,24 @@ from .const import (
     DATA_AVERAGING_DAILY,
     DATA_AVERAGING_WEEKLY,
     DEFAULT_DATA_AVERAGING,
+    CONF_CURRENCY,
+    CONF_ELECTRICITY_RATE,
+    CONF_ELECTRICITY_STANDING_CHARGE,
+    CONF_GAS_RATE,
+    CONF_GAS_STANDING_CHARGE,
+    DEFAULT_CURRENCY,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _price_selector() -> selector.NumberSelector:
+    """Selector for a price per kWh / per day (in the configured currency, e.g. 0.27)."""
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=0, max=100, step="any", mode=selector.NumberSelectorMode.BOX
+        )
+    )
 
 class HAGenieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for HA Genie."""
@@ -87,7 +102,14 @@ class HAGenieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     mode=selector.SelectSelectorMode.DROPDOWN
                 )
             ),
-            
+
+            # Tariff (optional) - used to estimate costs. Prices in the currency below, e.g. 0.27 per kWh.
+            vol.Required(CONF_CURRENCY, default=DEFAULT_CURRENCY): cv.string,
+            vol.Optional(CONF_ELECTRICITY_RATE): _price_selector(),
+            vol.Optional(CONF_ELECTRICITY_STANDING_CHARGE): _price_selector(),
+            vol.Optional(CONF_GAS_RATE): _price_selector(),
+            vol.Optional(CONF_GAS_STANDING_CHARGE): _price_selector(),
+
             # Entity Selectors
             vol.Optional(CONF_ENTITIES_TEMP): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", multiple=True)
@@ -182,7 +204,14 @@ class HAGenieOptionsFlowHandler(config_entries.OptionsFlow):
                     mode=selector.SelectSelectorMode.DROPDOWN
                 )
             ),
-            
+
+            # Tariff (optional) - suggested_value so that clearing a field really unsets it
+            vol.Required(CONF_CURRENCY, default=get_default(CONF_CURRENCY, DEFAULT_CURRENCY)): cv.string,
+            vol.Optional(CONF_ELECTRICITY_RATE, description={"suggested_value": get_default(CONF_ELECTRICITY_RATE)}): _price_selector(),
+            vol.Optional(CONF_ELECTRICITY_STANDING_CHARGE, description={"suggested_value": get_default(CONF_ELECTRICITY_STANDING_CHARGE)}): _price_selector(),
+            vol.Optional(CONF_GAS_RATE, description={"suggested_value": get_default(CONF_GAS_RATE)}): _price_selector(),
+            vol.Optional(CONF_GAS_STANDING_CHARGE, description={"suggested_value": get_default(CONF_GAS_STANDING_CHARGE)}): _price_selector(),
+
             vol.Optional(CONF_ENTITIES_TEMP, default=get_default(CONF_ENTITIES_TEMP, [])): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", multiple=True)
             ),

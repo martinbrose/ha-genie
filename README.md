@@ -12,6 +12,9 @@ HA Genie aggregates your home's sensor data (Temperature, Energy, Air Quality) a
 -   **Weekly Reports**: Automated analysis of the last 7 days.
 -   **Privacy Focused**: Only sends aggregated metadata (averages/totals) to Google. Raw sensor history stays local.
 -   **Localized Benchmarking**: Compares energy usage against typical households in your selected country (e.g., UK, USA, Germany). Defaults to UK if unspecified.
+-   **Cost Estimates**: Reports include an estimated 7-day cost for electricity and gas, not just kWh.
+    -   With a tariff configured, the cost is calculated locally from your usage (unit rate × kWh + standing charge × days) and exposed as the `cost_estimate` attribute on `sensor.genie_summary`. The report text (`cost_summary`) uses these exact figures.
+    -   Without a tariff, Gemini gives an indicative estimate using typical rates for your country, stating the rates it assumed.
 -   **3 Sensors**:
     -   `sensor.genie_summary`: Overall status and detailed attributes.
     -   `sensor.genie_insights`: Positive trends detected.
@@ -46,7 +49,8 @@ HA Genie aggregates your home's sensor data (Temperature, Energy, Air Quality) a
     -   Size (sqm): Used to contextuallise heating loads.
     -   **Country**: Select your country to ensure benchmarks are relevant (e.g., UK, US). Defaults to UK.
     -   **Update Frequency**: Choose between 'Weekly' (every 7 days) or 'Daily' (every 24 hours). Default is Weekly.
-5.  **Entities**: Select the sensors you wish to include in the analysis.
+5.  **Tariff (optional)**: Enter your electricity and gas unit rates (price per kWh) and daily standing charges so reports can include an energy cost estimate. Use plain numbers in your currency, e.g. `0.27` for 27p/kWh. Set **Currency** to an ISO code (default `GBP`).
+6.  **Entities**: Select the sensors you wish to include in the analysis.
 
 > [!NOTE]
 > You can change these settings later by clicking **Configure** on the integration card.
@@ -100,6 +104,8 @@ automation:
           title: "Home Health: {{ trigger.event.data.status }}"
           message: "{{ trigger.event.data.summary }}"
 ```
+
+The event data also includes `cost_summary` (text), plus `estimated_cost` and `currency` when a tariff is configured, so you can put the cost in your notification, e.g. `{{ trigger.event.data.cost_summary }}`.
 
 ### Legacy Events
 For backward compatibility, the integration still fires the `ha_genie_report_ready` event directly.

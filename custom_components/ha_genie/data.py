@@ -30,6 +30,12 @@ from .const import (
     CONF_HOUSE_COUNTRY,
     CONF_HOUSE_RESIDENTS,
     CONF_HOUSE_INFO,
+    CONF_CURRENCY,
+    CONF_ELECTRICITY_RATE,
+    CONF_ELECTRICITY_STANDING_CHARGE,
+    CONF_GAS_RATE,
+    CONF_GAS_STANDING_CHARGE,
+    DEFAULT_CURRENCY,
     DATA_AVERAGING_HOURLY,
     DATA_AVERAGING_DAILY,
     DATA_AVERAGING_WEEKLY
@@ -146,6 +152,68 @@ def bin_history_data(states: List[State], start_time: datetime, end_time: dateti
         current_start = current_end
         
     return bins
+
+
+def _total_usage(category_data: Dict[str, Any]) -> float:
+    """Sum usage across all entities in a category (handles weekly and binned output)."""
+    total = 0.0
+    for value in category_data.values():
+        if isinstance(value, list):
+            total += sum(item["value"] for item in value)
+        else:
+            total += value
+    return total
+
+
+def calculate_cost_estimate(
+    config: Dict[str, Any], sensor_aggregates: Dict[str, Any], period_days: int
+) -> Optional[Dict[str, Any]]:
+    """Estimate energy costs from usage and the user's configured tariff.
+
+    A fuel is only costed when its unit rate is configured and it has usage data.
+    Returns None if nothing could be costed.
+    """
+    fuels = {
+        "electricity": (CONF_ELECTRICITY_RATE, CONF_ELECTRICITY_STANDING_CHARGE, "electricity_usage_kwh"),
+        "gas": (CONF_GAS_RATE, CONF_GAS_STANDING_CHARGE, "gas_usage_kwh"),
+    }
+
+    estimate: Dict[str, Any] = {
+        "currency": config.get(CONF_CURRENCY) or DEFAULT_CURRENCY,
+        "period_days": period_days,
+        "basis": "configured_tariff",
+    }
+    total = 0.0
+
+    for fuel, (rate_key, standing_key, usage_key) in fuels.items():
+        rate = config.get(rate_key)
+        usage = sensor_aggregates.get(usage_key)
+        if rate is None or not usage:
+            continue
+
+        kwh = _total_usage(usage)
+        standing_per_day = config.get(standing_key) or 0
+        energy_cost = kwh * rate
+        standing_cost = standing_per_day * period_days
+        fuel_total = energy_cost + standing_cost
+
+        estimate[fuel] = {
+            "kwh": round(kwh, 2),
+            "unit_rate": rate,
+            "standing_charge_per_day": standing_per_day,
+            "energy_cost": round(energy_cost, 2),
+            "standing_charge_cost": round(standing_cost, 2),
+            "total_cost": round(fuel_total, 2),
+        }
+        total += fuel_total
+
+    if "electricity" not in estimate and "gas" not in estimate:
+        return None
+
+    estimate["total_cost"] = round(total, 2)
+    return estimate
+
+
 def aggregate_data(hass: HomeAssistant, config: Dict[str, Any], history_data: Dict[str, List[State]], averaging_period: str = DATA_AVERAGING_WEEKLY) -> Dict[str, Any]:
     """Aggregate raw history data into a summary JSON structure."""
     
@@ -158,6 +226,7 @@ def aggregate_data(hass: HomeAssistant, config: Dict[str, Any], history_data: Di
             "residents": config.get(CONF_HOUSE_RESIDENTS),
             "info": config.get(CONF_HOUSE_INFO),
             "country": config.get(CONF_HOUSE_COUNTRY),
+            "currency": config.get(CONF_CURRENCY) or DEFAULT_CURRENCY,
         },
         "sensor_aggregates": {},
         "raw_sample_debug": {} # Kept for user request "Output sample JSON structure", normally wouldn't send to API if GDPR strict
@@ -266,5 +335,10 @@ def aggregate_data(hass: HomeAssistant, config: Dict[str, Any], history_data: Di
 
         if c_data:
             summary["sensor_aggregates"]["radiator_temps_avg"] = c_data
+
+    # 5. Cost estimate (only when a tariff is configured)
+    cost_estimate = calculate_cost_estimate(config, summary["sensor_aggregates"], summary["period_days"])
+    if cost_estimate:
+        summary["cost_estimate"] = cost_estimate
 
     return summary

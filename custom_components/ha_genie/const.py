@@ -20,6 +20,15 @@ CONF_ENTITIES_VALVES = "entities_valves"
 CONF_ENTITIES_ENERGY = "entities_energy"
 CONF_ENTITIES_GAS = "entities_gas"
 
+# Tariff (optional) - used to estimate the cost of electricity and gas usage
+CONF_CURRENCY = "currency"  # ISO 4217 code, e.g. GBP, EUR, USD
+CONF_ELECTRICITY_RATE = "electricity_rate"  # per kWh
+CONF_ELECTRICITY_STANDING_CHARGE = "electricity_standing_charge"  # per day
+CONF_GAS_RATE = "gas_rate"  # per kWh
+CONF_GAS_STANDING_CHARGE = "gas_standing_charge"  # per day
+
+DEFAULT_CURRENCY = "GBP"
+
 DEFAULT_HOUSE_BEDROOMS = 3
 DEFAULT_HOUSE_SIZE = 150
 DEFAULT_HOUSE_RESIDENTS = 2
