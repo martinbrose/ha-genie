@@ -32,7 +32,8 @@ from .const import (
     DATA_AVERAGING_HOURLY,
     DATA_AVERAGING_DAILY,
     DATA_AVERAGING_WEEKLY,
-    DEFAULT_DATA_AVERAGING
+    DEFAULT_DATA_AVERAGING,
+    DEFAULT_CURRENCY
 )
 from .data import aggregate_data, get_history_data
 
@@ -96,7 +97,12 @@ class HAGenieCoordinator(DataUpdateCoordinator):
         payload_data = {k: v for k, v in aggregated_data.items() if k != "raw_sample_debug"}
         
         analysis_json = await self.call_gemini(payload_data)
-        
+
+        # Attach the locally calculated cost figures so they are exact, not model-generated
+        cost_estimate = payload_data.get("cost_estimate")
+        if cost_estimate:
+            analysis_json["cost_estimate"] = cost_estimate
+
         # Get Device ID for this config entry
         try:
             device_registry = dr.async_get(self.hass)
@@ -112,6 +118,9 @@ class HAGenieCoordinator(DataUpdateCoordinator):
             "summary": analysis_json.get("comparison", "Report Ready"),
             "status": analysis_json.get("status"),
             "alerts": len(analysis_json.get("bad_points", [])),
+            "cost_summary": analysis_json.get("cost_summary"),
+            "estimated_cost": cost_estimate.get("total_cost") if cost_estimate else None,
+            "currency": cost_estimate.get("currency") if cost_estimate else None,
             "device_id": device_id
         })
         
@@ -129,7 +138,23 @@ class HAGenieCoordinator(DataUpdateCoordinator):
         
         # Get averaging period for context
         averaging_period = self.config.get(CONF_DATA_AVERAGING, DEFAULT_DATA_AVERAGING)
-        
+
+        # Cost context: use the user's tariff if configured, otherwise ask for a typical-rate estimate
+        currency = house_details.get('currency') or DEFAULT_CURRENCY
+        cost_estimate = data.get('cost_estimate')
+        if cost_estimate:
+            cost_context = (
+                "Cost Estimate (calculated locally from the user's own tariff - use these figures exactly "
+                f"and do not recalculate them):\n{json.dumps(cost_estimate, indent=2)}"
+            )
+        else:
+            cost_context = (
+                f"No tariff is configured. Estimate the 7-day cost in {currency} yourself by applying typical "
+                f"current unit rates for {country} (e.g. the Ofgem price cap for the UK) to the electricity and "
+                "gas kWh totals above. State the rates you assumed and that the figure is indicative only. "
+                "If there is no electricity or gas usage data, say a cost estimate is not possible."
+            )
+
         prompt = f"""
         You are an expert home energy and health analyst.
         Analyse this weekly Home Assistant data for a {house_details.get('bedrooms')} bedroom, {house_details.get('size_sqm')} sqm home in {country} (unless specified otherwise in data).
@@ -142,7 +167,9 @@ class HAGenieCoordinator(DataUpdateCoordinator):
         Data Granularity: {averaging_period} Averaging
         
         Data: {json.dumps(data.get('sensor_aggregates', {}), indent=2)}
-        
+
+        {cost_context}
+
         IMPORTANT INSTRUCTIONS:
         1. You MUST heavily adjust benchmarks for the current month (currently {current_month}). 
            - For example, January gas consumption in the UK is typically 2.5-3.5x higher than summer levels.
@@ -159,8 +186,11 @@ class HAGenieCoordinator(DataUpdateCoordinator):
            - Cite local energy authorities if possible (e.g. Ofgem for UK, EIA for US).
            - Always state when you are using seasonal adjustment.
            - Hedge statements: "estimated to be", "subject to variables", "indicative only", "seasonal estimate for {current_month}".
-        - "suggestions": (list of strings) Actionable advice.
-        
+        - "cost_summary": (string) 1-3 sentences on the estimated cost of electricity and gas for the last 7 days in {currency},
+           with a per-fuel breakdown and a total. Say whether it is based on the user's tariff or on typical rates, and
+           hedge it as an estimate. Where relevant, note how it compares with a typical {country} household in {current_month}.
+        - "suggestions": (list of strings) Actionable advice. Where possible, indicate the approximate cost impact in {currency}.
+
         Do not include markdown code blocks.
         """
         
@@ -206,5 +236,6 @@ class HAGenieCoordinator(DataUpdateCoordinator):
                 "good_points": [],
                 "bad_points": [f"API Error: {str(e)}"],
                 "comparison": "Analysis failed.",
+                "cost_summary": "",
                 "suggestions": []
             }
